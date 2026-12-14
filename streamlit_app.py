@@ -1,353 +1,463 @@
+
 # ============================================================
-# AI Project Estimator - Streamlit Frontend
+# AI Project Estimator - Streamlit Product UI
 # ============================================================
-# Provides a conversational interface for software estimation.
-#
 # Main responsibilities:
-# - Chat interface and session history.
-# - Real-time LLM response streaming.
-# - Standard and structured estimation modes.
-# - Token usage and latency monitoring.
-# - API cost and session usage tracking.
-# - CAG context visualization.
-# - Display deterministic project calculations.
-#
-# Business logic is handled by app/services/.
+# - Collect structured project requirements.
+# - Support standard and structured estimation modes.
+# - Communicate with the FastAPI backend.
+# - Display generated estimations.
+# - Display mathematical evaluation results.
+# - Display LLM observability metrics.
+# - Track cumulative session usage.
 # ============================================================
 
-import asyncio
-import traceback
-
+import httpx
 import streamlit as st
 
-from app.context.examples import ESTIMATION_EXAMPLES
-from app.services.llm_service import (
-    stream_estimation,
-    build_system_prompt,
-    build_structured_prompt,
-    finalize_structured_estimation,
+from app.schemas.estimation_form import (
+    ProjectType,
+    DetailLevel,
+    OutputFormat,
 )
 
 
 # ============================================================
-# Streaming and structured estimation processing
+# Application configuration
 # ============================================================
 
-async def render_stream(
-    transcription: str,
-    structured: bool = False,
-):
-    placeholder = st.empty()
-    response = ""
-    metrics = {}
-
-    if structured:
-        placeholder.info("Generating structured project plan...")
-
-    # Receive LLM response fragments
-    async for text in stream_estimation(
-        transcription,
-        metrics,
-        structured=structured,
-    ):
-        response += text
-
-        if not structured:
-            placeholder.markdown(response)
-
-    # Identify generation mode
-    metrics["mode"] = "structured" if structured else "standard"
-
-    # Validate, calculate and evaluate structured estimates
-    try:
-        if structured:
-            response = finalize_structured_estimation(
-                response,
-                metrics.get("stop_reason"),
-                metrics=metrics,
-            )
-
-            placeholder.markdown(response)
-
-    except Exception:
-        placeholder.empty()
-        raise
-
-    finally:
-
-        # Store observability and evaluation metrics
-        st.session_state.last_metrics = metrics
-
-        # Initialize session usage history
-        if "usage_history" not in st.session_state:
-            st.session_state.usage_history = []
-
-        # Store completed LLM request metrics
-        st.session_state.usage_history.append(metrics.copy())
-
-    return response
-
-
-# ============================================================
-# Page configuration and application header
-# ============================================================
+API_URL = "http://127.0.0.1:8000/estimate"
 
 st.set_page_config(
     page_title="AI Project Estimator",
-    page_icon="🚀",
+    page_icon="📊",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
 
 st.title("AI Project Estimator")
 
 st.caption(
-    "AI-powered software project estimation using CAG"
+    "Generate software project estimations using AI."
 )
 
 
 # ============================================================
-# Estimation mode selection
+# Session state initialization
 # ============================================================
 
-estimation_mode = st.sidebar.radio(
-    "Estimation Mode",
-    ["Standard", "Structured"],
-)
+if "last_result" not in st.session_state:
+    st.session_state.last_result = None
 
-structured_mode = estimation_mode == "Structured"
+if "usage_history" not in st.session_state:
+    st.session_state.usage_history = []
 
 
 # ============================================================
-# Chat interface and conversation history
+# Project estimation form
 # ============================================================
 
-# Initialize conversation history
-if "messages" not in st.session_state:
-    st.session_state.messages = []
+with st.form("estimation_form"):
 
-# Display conversation history
-for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+    description = st.text_area(
+        "Project description",
+        placeholder="Describe the software project...",
+        height=180,
+        max_chars=2000,
+    )
 
-# Receive user input
-if prompt := st.chat_input("Paste your meeting transcription..."):
-    st.session_state.messages.append({
-        "role": "user",
-        "content": prompt,
-    })
+    project_type = st.selectbox(
+        "Project type",
+        options=[item.value for item in ProjectType],
+    )
 
-    with st.chat_message("user"):
-        st.markdown(prompt)
+    detail_level = st.selectbox(
+        "Detail level",
+        options=[item.value for item in DetailLevel],
+    )
 
-    # Generate assistant response
-    with st.chat_message("assistant"):
-        if len(prompt.strip()) < 50:
-            st.warning("Please provide at least 50 characters.")
+    output_format = st.selectbox(
+        "Output format",
+        options=[item.value for item in OutputFormat],
+    )
 
-        else:
-            try:
-                response = asyncio.run(
-                    render_stream(
-                        prompt,
-                        structured=structured_mode,
-                    )
+    estimation_mode = st.radio(
+        "Estimation Mode",
+        options=["Structured", "Standard"],
+        horizontal=True,
+        help=(
+            "Structured mode uses validated LLM output "
+            "and deterministic Python calculations."
+        ),
+    )
+
+    submitted = st.form_submit_button(
+        "Generate Estimation"
+    )
+
+
+# ============================================================
+# Request processing
+# ============================================================
+
+if submitted:
+
+    if len(description.strip()) < 20:
+
+        st.warning(
+            "Please enter at least 20 characters."
+        )
+
+    else:
+
+        payload = {
+            "description": description.strip(),
+            "project_type": project_type,
+            "detail_level": detail_level,
+            "output_format": output_format,
+        }
+
+        try:
+
+            with st.spinner("Generating project estimation..."):
+
+                response = httpx.post(
+                    API_URL,
+                    params={
+                        "structured": (
+                            estimation_mode == "Structured"
+                        )
+                    },
+                    json=payload,
+                    timeout=120.0,
                 )
 
-                st.session_state.messages.append({
-                    "role": "assistant",
-                    "content": response,
-                })
+                response.raise_for_status()
 
-            except Exception as exc:
-                traceback.print_exc()
+                result = response.json()
+
+            # Store the latest successful estimation
+            st.session_state.last_result = result
+            st.session_state.render_detail_level = detail_level
+            st.session_state.render_output_format = output_format
+
+            # Track successful request usage
+            metrics = result.get("metrics")
+
+            if metrics:
+                st.session_state.usage_history.append(
+                    metrics
+                )
+
+            st.success(
+                "Estimation generated successfully."
+            )
+
+        except httpx.HTTPStatusError as error:
+
+            st.error(
+                f"API error: {error.response.status_code}"
+            )
+
+        except httpx.RequestError:
+
+            st.error(
+                "Unable to complete the API request. "
+                "Make sure FastAPI is running."
+            )
+
+
+
+# ============================================================
+# Estimation display and presentation controls
+# ============================================================
+
+last_result = st.session_state.last_result
+
+if last_result:
+
+    st.divider()
+
+    st.subheader("Latest Successful Estimation")
+
+    result_mode = (
+        "Structured"
+        if last_result.get("plan") is not None
+        else "Standard"
+    )
+
+    st.caption(
+        f"Prompt version: {last_result['prompt_version']} "
+        f"| Mode: {result_mode}"
+    )
+
+    # Allow presentation changes for structured estimations
+    if last_result.get("plan") is not None:
+
+        with st.form("presentation_form"):
+
+            st.subheader("Change Presentation")
+
+            st.caption(
+                "Change the presentation of the existing project "
+                "without generating a new estimation or using "
+                "additional LLM tokens."
+            )
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+
+                render_detail = st.selectbox(
+                    "Presentation Detail Level",
+                    options=[
+                        item.value for item in DetailLevel
+                    ],
+                    key="render_detail_level",
+                )
+
+            with col2:
+
+                render_format = st.selectbox(
+                    "Presentation Output Format",
+                    options=[
+                        item.value for item in OutputFormat
+                    ],
+                    key="render_output_format",
+                )
+
+            render_submitted = st.form_submit_button(
+                "Change Presentation"
+            )
+
+        if render_submitted:
+
+            render_payload = {
+                "plan": last_result["plan"],
+                "detail_level": render_detail,
+                "output_format": render_format,
+            }
+
+            try:
+
+                response = httpx.post(
+                    f"{API_URL}/render",
+                    json=render_payload,
+                    timeout=30.0,
+                )
+
+                response.raise_for_status()
+
+                # Update presentation without changing the plan
+                # or recording additional LLM usage.
+                last_result["text"] = response.json()["text"]
+
+                st.session_state.last_result = last_result
+
+                st.success(
+                    "Presentation updated successfully. "
+                    "No additional LLM tokens consumed."
+                )
+
+            except httpx.HTTPStatusError as error:
 
                 st.error(
-                    f"Unable to generate the estimation: "
-                    f"{type(exc).__name__}"
+                    f"Presentation error: "
+                    f"{error.response.status_code}"
                 )
+
+            except httpx.RequestError:
+
+                st.error(
+                    "Unable to connect to the estimation API."
+                )
+
+    # Display the current presentation
+    st.markdown(last_result["text"])
+
 
 
 # ============================================================
-# Observability sidebar
+# LLM observability sidebar
 # ============================================================
 
 with st.sidebar:
+
     st.header("LLM Observability")
 
-    metrics = st.session_state.get("last_metrics")
+    metrics = (
+        last_result.get("metrics")
+        if last_result
+        else None
+    )
 
-    # Display last generation metrics
     if metrics:
-        st.success("Metrics collected")
 
-        st.write("Provider:", metrics["provider"])
-        st.write("Model:", metrics["model"])
-        st.write(
-            "Generation mode:",
-            metrics.get("mode", "standard"),
-        )
+        st.caption("Estimation Mode")
+        st.write(result_mode)
 
-        st.divider()
+        st.caption("Provider")
+        st.write(metrics["provider"])
 
-        # Token usage metrics
-        st.metric("Input tokens", metrics["input_tokens"])
-        st.metric("Output tokens", metrics["output_tokens"])
-        st.metric("Total tokens", metrics["total_tokens"])
+        st.caption("Model")
+        st.write(metrics["model"])
 
-        # Estimated API cost
-        cost = metrics.get("cost_usd")
-
-        st.metric(
-            "Estimated API cost (USD)",
-            f"${cost:.6f}" if cost is not None else "N/A",
-        )
+        st.caption("Prompt Version")
+        st.write(last_result["prompt_version"])
 
         st.divider()
 
-        # Performance metrics
         st.metric(
-            "Time to first token (ms)",
-            metrics["first_token_ms"],
+            "Input Tokens",
+            f"{metrics['input_tokens']:,}",
         )
 
         st.metric(
-            "Total latency (ms)",
-            metrics["latency_ms"],
+            "Output Tokens",
+            f"{metrics['output_tokens']:,}",
         )
 
-        # Generation completion status
-        st.write("Stop reason:", metrics["stop_reason"])
+        st.metric(
+            "Total Tokens",
+            f"{metrics['total_tokens']:,}",
+        )
 
-        # Provider message identification
-        with st.expander("Trace details"):
-            st.write("Message ID:", metrics["message_id"])
+        st.metric(
+            "Estimated API Cost (USD)",
+            f"${metrics['cost_usd']:.6f}",
+        )
+
+        st.metric(
+            "Latency",
+            f"{metrics['latency_ms'] / 1000:.2f} s",
+        )
+
+        first_token_ms = metrics.get("first_token_ms")
+
+        st.metric(
+            "First Token Latency",
+            (
+                f"{first_token_ms:.2f} ms"
+                if first_token_ms is not None
+                else "N/A"
+            ),
+        )
+
+        st.caption("Stop Reason")
+        st.write(metrics["stop_reason"])
+
+        st.caption("Message ID")
+        st.code(metrics["message_id"])
 
     else:
-        st.info("Waiting for the first estimation.")
+
+        st.info("Generate an estimation to view LLM metrics.")
 
 
-    # --------------------------------------------------------
-    # Estimation quality evaluation
-    # --------------------------------------------------------
+    # ========================================================
+    # Structured output evaluation
+    # ========================================================
 
     st.divider()
-    st.subheader("Estimation Evaluation")
+
+    st.header("Estimation Evaluation")
 
     evaluation = (
-        metrics.get("evaluation")
-        if metrics
+        last_result.get("evaluation")
+        if last_result
         else None
     )
 
     if evaluation:
 
-        # Display mathematical validation status
+        st.success("Structured schema validated.")
+
+        passed_checks = evaluation["passed_checks"]
+        total_checks = evaluation["total_checks"]
+
+        st.metric(
+            "Mathematical Checks",
+            f"{passed_checks}/{total_checks}",
+        )
+
+        consistency_score = (
+            passed_checks / total_checks
+        ) * 100
+
+        st.metric(
+            "Mathematical Consistency",
+            f"{consistency_score:.1f}%",
+        )
+
         if evaluation["passed"]:
-            st.success("Mathematical validation passed")
+
+            st.success(
+                "All mathematical checks passed."
+            )
+
         else:
-            st.error("Mathematical validation failed")
 
-        # Display evaluation score
-        st.metric(
-            "Mathematical Accuracy",
-            f"{evaluation['accuracy_score']:.2f}%",
-        )
+            st.error(
+                "Mathematical validation failed."
+            )
 
-        st.progress(
-            evaluation["accuracy_score"] / 100
-        )
-
-        st.metric(
-            "Validation checks",
-            f"{evaluation['passed_checks']}/"
-            f"{evaluation['total_checks']}",
-        )
-
-        # Display schema validation status
-        if metrics.get("schema_validated"):
-            st.success("Pydantic schema validated")
-
-        # Display individual validation results
-        with st.expander("Evaluation details"):
-
-            for check, passed in evaluation["checks"].items():
-
-                label = check.replace("_", " ").title()
-
-                if passed:
-                    st.write(f"✅ {label}: PASS")
-                else:
-                    st.write(f"❌ {label}: FAIL")
-
-        # Display calculated project metrics
-        st.metric(
-            "Estimated project hours",
-            str(metrics["project_total_hours"]),
-        )
-
-        st.metric(
-            "Estimated project cost (EUR)",
-            f"€{metrics['project_cost_eur']:,.2f}",
+        st.caption(
+            "Calculation method: Deterministic Python."
         )
 
     else:
+
         st.info(
-            "No evaluation available for the last request."
+            "Mathematical evaluation is available "
+            "in Structured mode."
         )
 
 
-    # --------------------------------------------------------
-    # Session usage tracking
-    # --------------------------------------------------------
+    # ========================================================
+    # Cumulative session usage
+    # ========================================================
 
     st.divider()
-    st.subheader("Session Usage")
 
-    history = st.session_state.get("usage_history", [])
+    st.header("Session Usage")
+
+    history = st.session_state.usage_history
 
     total_requests = len(history)
 
-    total_tokens = sum(
-        item["total_tokens"] for item in history
+    total_input_tokens = sum(
+        item["input_tokens"]
+        for item in history
+    )
+
+    total_output_tokens = sum(
+        item["output_tokens"]
+        for item in history
     )
 
     total_cost = sum(
         item["cost_usd"]
         for item in history
-        if item.get("cost_usd") is not None
     )
 
-    st.metric("Completed requests", total_requests)
-    st.metric("Session total tokens", total_tokens)
+    st.metric("Successful Requests", total_requests)
+
     st.metric(
-        "Known session cost (USD)",
+        "Session Input Tokens",
+        f"{total_input_tokens:,}",
+    )
+
+    st.metric(
+        "Session Output Tokens",
+        f"{total_output_tokens:,}",
+    )
+
+    st.metric(
+        "Session Total Tokens",
+        f"{total_input_tokens + total_output_tokens:,}",
+    )
+
+    st.metric(
+        "Session Estimated Cost (USD)",
         f"${total_cost:.6f}",
     )
-
-    # --------------------------------------------------------
-    # CAG context visualization
-    # --------------------------------------------------------
-
-    st.divider()
-    st.subheader("CAG Context")
-
-    st.metric(
-        "Reference examples",
-        len(ESTIMATION_EXAMPLES),
-    )
-
-    # Display system prompt for the selected estimation mode
-    with st.expander("Active system prompt"):
-        active_prompt = (
-            build_structured_prompt()
-            if structured_mode
-            else build_system_prompt()
-        )
-
-        st.code(active_prompt, language="text")
-
-    # Display static CAG reference estimations
-    with st.expander("Reference estimations"):
-        st.json(ESTIMATION_EXAMPLES)
-    
