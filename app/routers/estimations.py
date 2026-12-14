@@ -2,20 +2,21 @@
 # ============================================================
 # AI Project Estimator - API Router
 # ============================================================
-# Coordinates request validation, prompt rendering,
-# LLM generation, deterministic calculations and evaluation.
+# Main responsibilities:
+# - Validate estimation requests.
+# - Coordinate versioned prompt rendering.
+# - Generate standard and structured estimations.
+# - Calculate and validate project totals.
+# - Render existing project plans without additional LLM calls.
 # ============================================================
 
 from fastapi import APIRouter, HTTPException
 
-from app.schemas.estimation import (
+from app.schemas.estimation_form import (
     EstimationRequest,
     EstimationResponse,
-)
-
-from app.schemas.estimation_form import (
-    EstimationRequest as FormEstimationRequest,
-    EstimationResponse as FormEstimationResponse,
+    EstimationRenderRequest,
+    EstimationRenderResponse,
 )
 
 from app.schemas.form_project_plan import FormProjectPlan
@@ -25,23 +26,9 @@ from app.prompts.loader import (
     render_structured_estimation_prompt,
 )
 
-from app.services.llm_service import (
-    generate_estimation,
-    generate_form_estimation,
-)
-
-from app.services.form_estimation import (
-    calculate_form_estimation,
-)
-
-from app.services.form_estimation_renderer import (
-    render_form_estimation,
-)
-
-from app.schemas.estimation_form import (
-    EstimationRenderRequest,
-    EstimationRenderResponse,
-)
+from app.services.llm_service import generate_form_estimation
+from app.services.form_estimation import calculate_form_estimation
+from app.services.form_estimation_renderer import render_form_estimation
 
 
 # ============================================================
@@ -54,30 +41,15 @@ router = APIRouter(
 
 
 # ============================================================
-# Legacy estimation endpoint
-# ============================================================
-
-@router.post(
-    "/api/v1/estimate",
-    response_model=EstimationResponse,
-)
-async def estimate(request: EstimationRequest):
-
-    result = await generate_estimation(request.transcription)
-
-    return result
-
-
-# ============================================================
 # Versioned estimation endpoint
 # ============================================================
 
 @router.post(
     "/estimate",
-    response_model=FormEstimationResponse,
+    response_model=EstimationResponse,
 )
 async def estimate_form(
-    request: FormEstimationRequest,
+    request: EstimationRequest,
     structured: bool = False,
 ):
 
@@ -116,7 +88,7 @@ async def estimate_form(
         # Standard text generation
         if not structured:
 
-            return FormEstimationResponse(
+            return EstimationResponse(
                 text=raw_response,
                 prompt_version=prompt_version,
                 metrics=metrics,
@@ -140,8 +112,7 @@ async def estimate_form(
             output_format=request.output_format,
         )
 
-        # Return the validated estimation
-        return FormEstimationResponse(
+        return EstimationResponse(
             text=estimation,
             prompt_version=prompt_version,
             metrics=metrics,
@@ -160,9 +131,6 @@ async def estimate_form(
 # ============================================================
 # Estimation presentation endpoint
 # ============================================================
-# Reuses an existing structured project plan to generate
-# a different presentation without additional LLM calls.
-# ============================================================
 
 @router.post(
     "/estimate/render",
@@ -179,7 +147,7 @@ async def render_estimate(
             request.plan
         )
 
-        # Render the selected presentation
+        # Render without additional LLM calls
         estimation = render_form_estimation(
             plan=request.plan,
             totals=totals,

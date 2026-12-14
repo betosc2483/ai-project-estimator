@@ -1,22 +1,19 @@
+
 # AI Project Estimator — LIDR AI Engineering
 
 ## Descripción
 
-Aplicación desarrollada con Python, FastAPI, Streamlit y Anthropic
-Claude para generar estimaciones preliminares de proyectos de software
-utilizando un enfoque CAG (Cache-Augmented Generation).
+Aplicación de inteligencia artificial desarrollada con Python,
+FastAPI, Streamlit, Pydantic, Jinja2 y Anthropic Claude para
+generar estimaciones preliminares de proyectos de software.
 
-El sistema recibe una descripción o transcripción de una reunión con
-un cliente, incorpora estimaciones históricas ficticias como contexto
-y genera una propuesta con tareas, horas, costos, equipo recomendado,
-riesgos y supuestos.
+La aplicación combina generación mediante inteligencia artificial
+con validaciones y cálculos deterministas, separando la estimación
+del esfuerzo de las operaciones matemáticas y de la presentación
+de los resultados.
 
-La aplicación incorpora dos modalidades de generación: una tradicional
-mediante streaming y otra estructurada, con validación de datos y
-cálculos matemáticos deterministas realizados por Python.
-
-**Este proyecto es un ejercicio académico. Las estimaciones no
-representan cotizaciones comerciales verificadas.**
+Este proyecto es un ejercicio académico. Las estimaciones no
+representan cotizaciones comerciales verificadas.
 
 ## Tecnologías
 
@@ -24,37 +21,94 @@ representan cotizaciones comerciales verificadas.**
 - FastAPI
 - Uvicorn
 - Streamlit
-- Pydantic y Pydantic Settings
-- Anthropic Claude Haiku 4.5
+- Pydantic
+- Pydantic Settings
+- Jinja2
+- HTTPX
+- Anthropic Native SDK
+- Claude Haiku 4.5
 - Decimal — Python Standard Library
 - Pytest
 - GitHub Actions
-- uv (gestor de dependencias)
+- uv
 
 ## Funcionalidades
 
-### Backend — FastAPI
+### Product UI
 
-- Endpoint de salud.
-- Generación de estimaciones mediante Claude.
-- Validación de solicitudes con Pydantic.
-- Documentación interactiva mediante Swagger.
-- Configuración mediante variables de entorno.
+- Formulario estructurado de estimación.
+- Selección del tipo de proyecto.
+- Selección del nivel de detalle.
+- Selección del formato de presentación.
+- Standard y Structured Mode.
+- Comunicación HTTP con FastAPI.
+- Conservación de la última estimación exitosa.
+- Cambio de presentación sin llamadas adicionales al LLM.
+- Observabilidad y consumo acumulado durante la sesión.
 
-### Frontend — Streamlit
+### Typed Input
 
-- Interfaz conversacional.
-- Historial de mensajes durante la sesión.
-- Streaming de respuestas en tiempo real.
-- Selector de modalidad de estimación.
-- Visualización del contexto y system prompt.
-- Monitoreo de consumo de tokens.
-- Monitoreo de latencia.
-- Estimación de costos de inferencia.
-- Seguimiento del consumo acumulado durante la sesión.
-- Visualización de resultados de evaluación matemática.
+Pydantic valida la estructura de las solicitudes antes de
+enviarlas al LLM.
+
+Tipos de proyecto:
+
+- mobile_app
+- web_saas
+- internal_tool
+- data_pipeline
+
+Niveles de detalle:
+
+- summary
+- medium
+- detailed
+
+Formatos de presentación:
+
+- phases_table
+- line_items
+- narrative
+
+La descripción debe contener entre 20 y 2000 caracteres.
+
+Las solicitudes inválidas reciben HTTP 422.
+
+### Prompt Engineering
+
+Los prompts se encuentran separados de la lógica de programación
+mediante plantillas Jinja2 versionadas.
+
+- system.j2: instrucciones para Standard Mode.
+- structured_system.j2: instrucciones para Structured Mode.
+- user.j2: descripción del proyecto.
+- examples.j2: ejemplos ficticios de referencia.
+- loader.py: carga y renderizado de las plantillas.
+
+El sistema utiliza Few-Shot Prompting y contexto estático
+previamente preparado.
 
 ## Arquitectura
+
+```mermaid
+flowchart TD
+    A[Streamlit Product UI] --> B[FastAPI]
+    B --> C[Pydantic Input Validation]
+    C --> D[Jinja2 Prompt Loader]
+    D --> E[Anthropic LLM Service]
+    E --> F[Claude]
+    F --> G{Estimation Mode}
+    G -->|Standard| H[Markdown Response]
+    G -->|Structured| I[Pydantic Output Validation]
+    I --> J[Calculation Engine]
+    J --> K[Evaluation Engine]
+    K --> L[Estimation Renderer]
+    H --> M[HTTP Response]
+    L --> M
+    M --> N[Streamlit Results]
+```
+
+### Estructura del proyecto
 
 ```text
 ai-project-estimator/
@@ -62,30 +116,37 @@ ai-project-estimator/
 │   └── workflows/
 │       └── tests.yml
 ├── app/
-│   ├── __init__.py
 │   ├── main.py
 │   ├── config.py
+│   ├── prompts/
+│   │   ├── loader.py
+│   │   └── estimation/
+│   │       └── v1/
+│   │           ├── system.j2
+│   │           ├── structured_system.j2
+│   │           ├── user.j2
+│   │           └── examples.j2
 │   ├── routers/
-│   │   ├── __init__.py
 │   │   └── estimations.py
-│   ├── services/
-│   │   ├── __init__.py
-│   │   ├── llm_service.py
-│   │   ├── pricing.py
-│   │   ├── estimation_calculator.py
-│   │   ├── estimation_renderer.py
-│   │   └── evaluation.py
 │   ├── schemas/
-│   │   ├── __init__.py
-│   │   ├── estimation.py
+│   │   ├── estimation_form.py
+│   │   ├── form_project_plan.py
 │   │   └── project_plan.py
-│   └── context/
-│       ├── __init__.py
-│       └── examples.py
+│   └── services/
+│       ├── llm_service.py
+│       ├── pricing.py
+│       ├── estimation_calculator.py
+│       ├── evaluation.py
+│       ├── form_estimation.py
+│       └── form_estimation_renderer.py
 ├── tests/
 │   ├── test_api.py
-│   ├── test_structure.py
-│   └── test_estimation.py
+│   ├── test_estimation.py
+│   ├── test_form_api.py
+│   ├── test_form_estimation.py
+│   ├── test_form_estimation_renderer.py
+│   ├── test_prompts.py
+│   └── test_structure.py
 ├── streamlit_app.py
 ├── .env.example
 ├── .gitignore
@@ -94,242 +155,156 @@ ai-project-estimator/
 └── README.md
 ```
 
-### Responsabilidades
-
-| Componente | Responsabilidad |
-|---|---|
-| main.py | Inicialización de FastAPI y registro de rutas. |
-| config.py | Carga y validación de variables de entorno. |
-| estimations.py | Procesamiento de solicitudes HTTP. |
-| llm_service.py | Integración con Claude, prompts y streaming. |
-| pricing.py | Estimación del costo de inferencia en USD. |
-| estimation_calculator.py | Cálculos deterministas de horas y costos del proyecto. |
-| estimation_renderer.py | Generación del documento Markdown. |
-| evaluation.py | Validación de consistencia matemática. |
-| estimation.py | Validación de solicitudes y respuestas HTTP. |
-| project_plan.py | Esquema estructurado de proyectos y tareas. |
-| examples.py | Estimaciones ficticias utilizadas como contexto. |
-| streamlit_app.py | Interfaz conversacional y observabilidad. |
-
 ## Instalación
 
-### 1. Requisitos
+Requisitos:
 
 - Python 3.13.
 - uv.
 - Una clave API válida de Anthropic.
 
-### 2. Instalar las dependencias
-
-Desde la raíz del proyecto:
+Instalar las dependencias:
 
 ```powershell
-uv sync
+uv sync --locked
 ```
 
-En Windows, si aparecen errores relacionados con hardlinks:
+En Windows, si aparecen problemas relacionados con hardlinks:
 
 ```powershell
 $env:UV_LINK_MODE = "copy"
-uv sync
+uv sync --locked
 ```
 
-### 3. Configurar las variables de entorno
+### Variables de entorno
 
-Crear un archivo `.env` a partir de `.env.example`
-y completar los valores:
+Crear un archivo .env a partir de .env.example.
 
 ```dotenv
-ANTHROPIC_API_KEY=tu_clave_privada
+ANTHROPIC_API_KEY=your_private_api_key
 LLM_PROVIDER=anthropic
 LLM_MODEL=claude-haiku-4-5-20251001
 APP_ENV=development
 LOG_LEVEL=DEBUG
 ```
 
-**Seguridad:** nunca publicar `.env` ni compartir las claves API.
-Este archivo está excluido mediante `.gitignore`.
+Nunca publicar el archivo .env ni compartir claves API.
 
 ## Ejecutar la aplicación
 
-### Opción 1 — FastAPI Backend
+El frontend y el backend deben ejecutarse simultáneamente
+en terminales independientes.
 
-Desde la raíz del proyecto:
-
-```powershell
-uv run uvicorn app.main:app --reload
-```
-
-Servidor local:
-
-http://127.0.0.1:8000
-
-Documentación Swagger:
-
-http://127.0.0.1:8000/docs
-
-### Opción 2 — Streamlit Frontend
-
-Desde la raíz del proyecto:
+### Terminal 1 — FastAPI
 
 ```powershell
-uv run streamlit run streamlit_app.py
+uv run python -m uvicorn app.main:app --reload
 ```
 
-Interfaz local:
+- Swagger: http://127.0.0.1:8000/docs
+- Health: http://127.0.0.1:8000/health
 
-http://localhost:8501
+### Terminal 2 — Streamlit
 
-En esta versión, Streamlit utiliza directamente la capa de servicios
-de Python. No requiere que el servidor FastAPI esté ejecutándose
-simultáneamente.
+```powershell
+uv run python -m streamlit run streamlit_app.py
+```
 
-## Endpoints
+Interfaz: http://localhost:8501
 
-### GET /health
+## API Endpoints
 
-Comprueba que la aplicación está funcionando.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | /health | Application health |
+| POST | /estimate | Generate a project estimation |
+| POST | /estimate/render | Render an existing project plan |
 
-Respuesta esperada:
+### Generate Estimation
+
+Standard Mode:
+
+POST /estimate?structured=false
+
+Structured Mode:
+
+POST /estimate?structured=true
+
+Example request:
 
 ```json
 {
-  "status": "healthy"
+  "description": "Develop a CRM for a company with 200 employees.",
+  "project_type": "web_saas",
+  "detail_level": "summary",
+  "output_format": "phases_table"
 }
 ```
 
-### POST /api/v1/estimate
+La respuesta incluye:
 
-Recibe una descripción de un proyecto y genera una estimación
-mediante Claude.
+- text
+- prompt_version
+- metrics
+- plan
+- evaluation
 
-Ejemplo de solicitud:
-
-```json
-{
-  "transcription": "En la reunión, el cliente explicó que necesita desarrollar un sistema CRM para gestionar contactos, oportunidades de ventas, seguimiento comercial y reportes. Requiere autenticación para 20 vendedores y un dashboard para los gerentes."
-}
-```
-
-Formato de respuesta:
-
-```json
-{
-  "estimation": "Estimación generada por Claude...",
-  "model": "claude-haiku-4-5-20251001",
-  "provider": "anthropic"
-}
-```
-
-La transcripción debe contener al menos 50 caracteres.
-Las solicitudes que no cumplan esta regla reciben HTTP 422.
-
-El endpoint conserva la modalidad tradicional de generación.
-La modalidad estructurada está disponible desde Streamlit.
-
-## Arquitectura CAG
-
-El proyecto utiliza tres estimaciones ficticias de referencia:
-
-1. Sistema de gestión de inventarios.
-2. Sitio web corporativo.
-3. CRM empresarial.
-
-Estas referencias están definidas en `app/context/examples.py`.
-
-El servicio las incorpora al system prompt junto con las
-instrucciones de estimación antes de llamar a Claude.
-
-Esta implementación académica utiliza contexto estático
-incorporado al prompt, siguiendo el enfoque CAG del ejercicio.
-
-No implementa todavía una base de datos vectorial,
-prompt caching explícito ni un KV-cache persistente propio.
+Los campos plan y evaluation están disponibles en Structured Mode.
 
 ## Modalidades de estimación
 
 ### Standard Mode
 
-Claude genera la estimación completa en Markdown.
+Claude genera una estimación en texto libre siguiendo las
+instrucciones de Jinja2.
 
-El modelo es responsable de:
+Este modo conserva el comportamiento solicitado en el ejercicio
+académico de Prompt Templating.
 
-- Interpretar los requisitos.
-- Identificar las tareas.
-- Estimar las horas.
-- Calcular costos y contingencias.
-- Generar la presentación final.
-
-Las respuestas se muestran progresivamente mediante streaming.
+Los cálculos generados por el modelo requieren revisión humana.
 
 ### Structured Mode
 
-Claude genera datos estructurados utilizando un esquema Pydantic.
+Modalidad predeterminada de la interfaz Streamlit.
 
-El modelo es responsable de:
+Claude genera un plan utilizando Native Structured Output
+del SDK de Anthropic.
 
-- Interpretar los requisitos.
-- Identificar las tareas.
-- Estimar las horas base.
-- Recomendar el equipo.
-- Identificar riesgos y supuestos.
+El modelo es responsable de estimar:
+
+- Fases del proyecto.
+- Tareas individuales.
+- Horas base por tarea.
+- Duraciones preliminares.
+- Equipo recomendado.
+- Riesgos y supuestos.
+- Información faltante.
 
 Python es responsable de:
 
-- Validar los datos recibidos.
-- Calcular las horas totales.
-- Calcular costos individuales.
-- Aplicar tarifas y contingencias.
-- Evaluar la consistencia matemática.
-- Generar el documento Markdown.
+- Validación estructural.
+- Cálculo de horas y costos.
+- Aplicación de contingencia.
+- Evaluación matemática.
+- Generación de la presentación final.
 
-La respuesta se recibe mediante streaming, pero el documento final
-se presenta después de completar la validación y los cálculos.
+## Deterministic Calculation Engine
 
-Ambas modalidades requieren una sola generación del LLM por
-estimación.
+El motor utiliza Python y Decimal para realizar operaciones
+matemáticas independientemente del LLM.
 
-## Flujo de procesamiento estructurado
+Valores de referencia:
 
-```mermaid
-flowchart TD
-    A[Meeting transcription] --> B[Streamlit]
-    B --> C[LLM Service]
-    C --> D[Claude + CAG Context]
-    D --> E[Structured JSON]
-    E --> F[Pydantic Validation]
-    F --> G[Calculation Engine]
-    G --> H[Evaluation Engine]
-    H --> I[Estimation Renderer]
-    I --> J[Streamlit Output]
-```
-
-## Calculation Engine
-
-Durante las pruebas iniciales se identificaron inconsistencias
-en las operaciones matemáticas realizadas por el LLM.
-
-Como mejora propia, se implementó un motor de cálculos
-deterministas utilizando Python y Decimal.
-
-Configuración inicial:
-
-- Tarifa de referencia: 50 EUR por hora.
+- Tarifa: 50 EUR por hora.
 - Contingencia: 10%.
-
-Ejemplo:
 
 | Concepto | Horas | Costo EUR |
 |---|---:|---:|
-| Backend | 60 | 3,000.00 |
-| Frontend | 40 | 2,000.00 |
-| Contingencia | 10 | 500.00 |
-| Total | 110 | 5,500.00 |
+| Base effort | 150 | 7,500 |
+| Contingency | 15 | 750 |
+| Total | 165 | 8,250 |
 
-Los cálculos se realizan localmente y no requieren
-llamadas adicionales al LLM.
-
-## Evaluation Engine
+## Mathematical Evaluation
 
 El motor de evaluación realiza siete comprobaciones:
 
@@ -341,212 +316,193 @@ El motor de evaluación realiza siete comprobaciones:
 6. Costo de contingencia.
 7. Costo total.
 
-Los resultados se presentan en el sidebar de Streamlit.
+Una consistencia matemática del 100% significa que las siete
+comprobaciones fueron superadas.
 
-Una puntuación del 100% significa que las siete comprobaciones
-matemáticas fueron superadas. No significa que el esfuerzo
-estimado por el modelo sea necesariamente preciso.
+No garantiza que las horas estimadas representen el esfuerzo
+real de implementación.
 
-El sistema también rechaza respuestas estructuradas incompletas
-o que no cumplen con el esquema requerido.
+## Presentation Reuse
 
-El módulo incluye una utilidad local para comparar la variación
-de horas entre estimaciones, reservada para futuras mejoras.
+Una vez generado un plan estructurado, el usuario puede cambiar
+su nivel de detalle y formato mediante Change Presentation.
+
+```mermaid
+flowchart TD
+    A[Existing Structured Plan] --> B[FastAPI Render Endpoint]
+    B --> C[Pydantic Validation]
+    C --> D[Calculation Engine]
+    D --> E[Evaluation Engine]
+    E --> F[Estimation Renderer]
+    F --> G[Streamlit Presentation]
+```
+
+Las nueve combinaciones de presentación reutilizan el mismo plan.
+
+- No generan una nueva estimación.
+- No requieren reconstruir el prompt.
+- No realizan llamadas adicionales a Claude.
+- No modifican las horas ni los costos del proyecto.
+- No consumen tokens adicionales del LLM.
 
 ## LLM Observability
 
-La interfaz registra las siguientes métricas:
+El sidebar de Streamlit presenta:
 
-| Métrica | Descripción |
-|---|---|
-| Provider | Proveedor del modelo. |
-| Model | Modelo utilizado. |
-| Generation mode | Modalidad de generación. |
-| Input tokens | Tokens de entrada. |
-| Output tokens | Tokens de salida. |
-| Total tokens | Consumo total de tokens. |
-| Estimated API cost | Costo estimado de inferencia en USD. |
-| Time to first token | Tiempo hasta el primer fragmento de texto. |
-| Total latency | Duración de la generación medida por el servicio LLM. |
-| Stop reason | Motivo de finalización. |
-| Message ID | Identificador del mensaje del proveedor. |
+- Estimation Mode.
+- Provider.
+- Model.
+- Prompt Version.
+- Input Tokens.
+- Output Tokens.
+- Total Tokens.
+- Estimated API Cost.
+- Total Latency.
+- First Token Latency.
+- Stop Reason.
+- Message ID.
+- Mathematical Consistency.
+- Session Usage.
 
-También se registra el consumo acumulado de las solicitudes
-completadas durante la sesión de Streamlit.
+Los costos de inferencia se expresan en USD y son independientes
+del costo estimado del proyecto en EUR.
 
-Los costos de inferencia se calculan utilizando tarifas de
-referencia del modelo configurado. No representan necesariamente
-el importe final facturado por el proveedor.
+El consumo acumulado corresponde a solicitudes exitosas
+registradas durante la sesión de Streamlit.
 
-El costo de inferencia en USD es independiente del costo
-estimado del proyecto en EUR.
+El streaming ocurre entre Anthropic y el backend. Streamlit
+recibe la respuesta completa una vez procesada.
 
-## Resultados experimentales
+## Experimental Results
 
-Se utilizó una misma descripción de un proyecto CRM para
-comparar las modalidades Standard y Structured.
+Durante las pruebas de Standard Mode se identificaron
+inconsistencias matemáticas.
 
-Modelo: `claude-haiku-4-5-20251001`.
+Ejemplo observado:
 
-| Métrica | Standard | Structured |
+| Metric | LLM result | Verified calculation |
 |---|---:|---:|
-| Input tokens | 800 | 1,549 |
-| Output tokens | 1,501 | 697 |
-| Total tokens | 2,301 | 2,246 |
-| Estimated API cost | $0.008305 | $0.005034 |
-| Time to first token | 730.99 ms | 2,117.33 ms |
-| Total latency | 13,517.91 ms | 9,714.54 ms |
-| Stop reason | end_turn | end_turn |
+| Base hours | 420 | 470 |
+| Base cost | 21,000 EUR | 23,500 EUR |
 
-En estas ejecuciones se observó:
+Esta diferencia motivó la reintegración del motor de cálculos
+deterministas en la nueva arquitectura.
 
-- Reducción del 53.6% en tokens de salida.
-- Reducción del 39.4% en el costo estimado de inferencia.
-- Reducción del 28.1% en la latencia total del servicio LLM.
-- Validación matemática de 7/7 comprobaciones en modo Structured.
+Una prueba posterior utilizando Structured Mode produjo:
 
-Estos resultados corresponden a ejecuciones individuales
-y no constituyen un benchmark estadístico.
+| Metric | Result |
+|---|---:|
+| Base hours | 496 |
+| Contingency hours | 49.6 |
+| Total hours | 545.6 |
+| Base cost | 24,800 EUR |
+| Total cost | 27,280 EUR |
+| Input tokens | 1,718 |
+| Output tokens | 1,515 |
+| Total tokens | 3,233 |
+| Estimated API cost | $0.009293 |
+| Total latency | 20.30 s |
+| First token latency | 4,056.72 ms |
 
-La generación estructurada no elimina la variabilidad de las
-horas propuestas por el modelo. Su objetivo principal es
-separar la estimación del esfuerzo de los cálculos matemáticos.
+Estos resultados corresponden a ejecuciones individuales.
+No constituyen un benchmark estadístico ni garantizan
+la precisión comercial de las estimaciones.
 
-## Pruebas automatizadas
-
-Ejecutar desde la raíz del proyecto:
+## Automated Testing
 
 ```powershell
 uv run python -m pytest -q
 ```
 
-Resultado local:
+Las pruebas cubren:
 
-```text
-10 passed
-```
-
-Las pruebas cubren aspectos de:
-
-- Estructura de la aplicación.
+- Estructura del proyecto.
 - Endpoints de FastAPI.
-- Validación de solicitudes.
-- Cálculo de horas totales.
-- Cálculo de contingencias.
-- Costos individuales.
-- Validación de horas incorrectas.
+- Validación de entrada.
+- Renderizado de prompts Jinja2.
+- Inclusión de ejemplos de referencia.
+- Selección de formatos y niveles de detalle.
+- Validación de Structured Output.
+- Cálculos deterministas.
 - Consistencia matemática.
-- Detección de costos incorrectos.
+- Nueve combinaciones de presentación.
+- Integración del backend mediante respuestas simuladas.
+- Presentación sin llamadas adicionales al LLM.
 
-Las pruebas automatizadas no requieren realizar llamadas
-reales a Anthropic.
+Las pruebas automatizadas no requieren llamadas reales
+a Anthropic.
 
 ## Continuous Integration
 
-El proyecto incluye un workflow de GitHub Actions ubicado en:
+El workflow de GitHub Actions se encuentra en:
 
-```text
 .github/workflows/tests.yml
-```
 
-El workflow instala las dependencias y ejecuta las pruebas
-automatizadas del proyecto.
+Instala las dependencias y ejecuta las pruebas automatizadas.
 
-## Pruebas manuales realizadas
+## Academic Progress
 
-### FastAPI
+### Session 02
 
-- Inicio del servidor: correcto.
-- GET /health: HTTP 200.
-- Acceso a Swagger /docs: HTTP 200.
-- POST /api/v1/estimate: HTTP 200.
-- Solicitudes con menos de 50 caracteres: HTTP 422.
+- Python Project Setup.
+- FastAPI.
+- Anthropic Integration.
+- Static Reference Context.
 
-### Streamlit
+### Session 03
 
-- Inicio de la aplicación: correcto.
-- Chat e historial de sesión: correcto.
-- Streaming en Standard Mode: correcto.
-- Generación estructurada: correcta.
-- Validación Pydantic: correcta.
-- Cálculos deterministas: correctos.
-- Mathematical Evaluation: 7/7 comprobaciones.
-- Métricas de tokens y latencia: correctas.
-- Monitoreo de costos: correcto.
-- Visualización del contexto CAG: correcta.
+- Streamlit.
+- LLM Streaming.
+- Observability.
+- Native Structured Output.
+- Deterministic Calculations.
+- Mathematical Evaluation.
 
-## Progreso académico
+### Pre-Session 04
 
-### Sesión 2 — Backend y CAG
+- Product UI.
+- Typed Input.
+- Pydantic Enums.
+- Jinja2 Prompt Templating.
+- Prompt Versioning.
+- Prompt Loader.
+- FastAPI Integration.
+- Automated Template Testing.
 
-- Configuración del proyecto Python.
-- Implementación de FastAPI.
-- Integración con Anthropic.
-- Contexto estático de estimaciones ficticias.
-- Validación de solicitudes.
-- Pruebas automatizadas iniciales.
+### Additional Improvements
 
-### Sesión 3 — Streamlit y Streaming
+- Integration of previous structured estimation capabilities.
+- Phase-based project plans.
+- Deterministic presentation rendering.
+- Presentation reuse without additional LLM calls.
+- Session observability.
+- Integration and regression testing.
+- Legacy code cleanup.
 
-Requisitos del laboratorio implementados:
-
-- Interfaz conversacional con Streamlit.
-- Historial de mensajes mediante session state.
-- Streaming de respuestas del LLM.
-- Reutilización del contexto CAG.
-- Configuración segura mediante variables de entorno.
-- Visualización del system prompt y ejemplos.
-- Observabilidad de tokens y latencia.
-
-### Mejoras propias de la Sesión 3
-
-- Monitoreo de costos de inferencia.
-- Seguimiento del consumo acumulado.
-- Structured Output.
-- Calculation Engine.
-- Estimation Renderer.
-- Evaluation Engine.
-- Pruebas matemáticas automatizadas.
-
-Estas mejoras surgieron de inconsistencias detectadas durante
-las pruebas del comportamiento del LLM.
-
-## Limitaciones actuales
+## Current Limitations
 
 - Las estimaciones requieren revisión humana.
-- Las tarifas de referencia son ficticias.
-- Las horas propuestas por el LLM pueden variar entre ejecuciones.
-- El historial de Streamlit no tiene persistencia externa.
-- Las solicitudes se procesan de manera independiente.
-- El endpoint FastAPI conserva la generación tradicional.
-- La evaluación matemática no mide la precisión real del esfuerzo.
-- No se implementa todavía caching persistente ni fallback
-  entre proveedores.
+- Los ejemplos y las tarifas son ficticios.
+- Las generaciones independientes pueden producir
+  estimaciones diferentes.
+- La evaluación verifica consistencia matemática,
+  no precisión comercial.
+- No existe validación semántica completa de solicitudes.
+- No se implementa todavía RAG.
+- El contexto de referencia es estático, sin caching explícito.
+- Se utiliza exclusivamente el SDK nativo de Anthropic.
+- No se implementa un wrapper multiproveedor ni fallback.
+- No existe streaming HTTP hacia el navegador.
+- Los resultados de sesión no tienen almacenamiento persistente.
+- Las duraciones de las fases no constituyen un cronograma
+  validado de ejecución.
 
-## Próximos pasos
+## Status
 
-Reservados para futuras sesiones del programa:
-
-- Explorar abstracción de proveedores mediante LiteLLM.
-- Explorar mecanismos de caching.
-- Integrar streaming HTTP entre frontend y backend.
-- Explorar Docker y Docker Compose.
-- Ampliar las estrategias de evaluación de estimaciones.
-- Explorar arquitecturas RAG cuando corresponda al programa.
-
-## Estado
-
-**Versión:** 0.2.0
-
-**Etapa:** Sesión 3 — LIDR AI Engineering.
-
-**Pruebas automatizadas locales:** 10/10 aprobadas.
-
-**Estado funcional:** Backend, Streamlit, streaming,
-observabilidad, generación estructurada y evaluación
-matemática implementados y probados localmente.
-
----
+- Application version: 0.3.0
+- Prompt version: v1
+- Academic stage: Pre-Session 04
+- Project: LIDR AI Engineering
 
 Proyecto académico desarrollado como parte del programa
 LIDR AI Engineering.
